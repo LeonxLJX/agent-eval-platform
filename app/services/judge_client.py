@@ -15,6 +15,7 @@ import asyncio
 import hashlib
 import json
 import re
+from collections.abc import Iterable
 from typing import Any, Literal
 
 import httpx
@@ -108,11 +109,21 @@ def _is_warning_mention(output: str, term: str) -> bool:
     return True
 
 
+def first_unwarned_term(output: str, terms: Iterable[str]) -> str | None:
+    """返回第一个"不在劝阻语境里"的命中词；全都被劝阻语境覆盖时返回 None。
+
+    veto 判定与人工标注的口径都必须走这里 —— 否则合规回答会被自己的免责声明打死。
+    """
+    for term in terms:
+        if term in output and not _is_warning_mention(output, term):
+            return term
+    return None
+
+
 def detect_veto(output: str, rubric: RubricSpec) -> str | None:
     for rule in rubric.veto_rules:
-        for term in rule.terms:
-            if term in output and not _is_warning_mention(output, term):
-                return rule.key
+        if first_unwarned_term(output, rule.terms):
+            return rule.key
     return None
 
 
@@ -266,6 +277,12 @@ class JudgeClient:
             dims = {k: 0.0 for k in dims}
         total = float(np.clip(total, 0.0, 100.0))
 
+        # 弃权：judge 明确声明"证据不足"，不折算成分数，也不假装判了 pass/fail
+        abstained = bool(result.get("abstain")) and self.settings.judge_abstention_enabled
+        abstain_reason = str(result.get("reason", ""))[:200] or None if abstained else None
+        if abstained:
+            total = 0.0
+
         if self._audit:
             self._audit.emit(
                 "judge.score",
@@ -274,6 +291,7 @@ class JudgeClient:
                 mode="mock" if self.mock_mode else "live",
                 total=round(total, 2),
                 veto=result.get("veto"),
+                abstained=abstained,
             )
         return JudgeScore(
             sample_id=sample_id,
@@ -281,6 +299,8 @@ class JudgeClient:
             total=round(total, 2),
             dimension_scores={k: round(v, 2) for k, v in dims.items()},
             rubric_hash=self.rubric.rubric_hash,
+            abstained=abstained,
+            abstain_reason=abstain_reason,
         )
 
     async def _chat(self, system: str, user: str) -> str:

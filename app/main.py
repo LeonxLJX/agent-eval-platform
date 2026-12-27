@@ -54,7 +54,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Agent Eval Platform",
-    version="0.1.0",
+    version="0.2.0",
     description="交易所旁路质量中台：AI Agent 自动打分 + LLM-as-Judge 校准 + 上线门禁",
     lifespan=lifespan,
 )

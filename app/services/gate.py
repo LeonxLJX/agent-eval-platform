@@ -3,7 +3,7 @@
 分级语义（明确写死，避免各处口径漂移）：
     screening（初筛）  : κ ≥ GATE_KAPPA_SCREENING -> needs_human（可进人工复核队列），否则 block
     soft_gate（非核心）: κ ≥ GATE_KAPPA_SOFT     -> pass；0.4≤κ<0.7 -> needs_human；否则 block
-    hard_gate（核心发布）: κ ≥ GATE_KAPPA_HARD   -> pass，否则 block（不接受人工特批绕过）
+    hard_gate（核心发布）: 95% CI 下界 ≥ GATE_KAPPA_HARD -> pass；否则 block（不接受人工特批绕过）
 前置条件（任一不满足即 needs_human，且不降级为 pass）：
     - 样本量 < GATE_MIN_SAMPLES        （κ 置信区间过宽）
     - 距上次校准 > RECALIBRATION_INTERVAL_DAYS
@@ -27,15 +27,19 @@ def evaluate_gate(
     settings: Settings,
     last_calibrated_at: str | None = None,
     judge_upgraded: bool = False,
+    kappa_ci: list[float] | None = None,
     now: datetime | None = None,
 ) -> GateDecision:
     required = settings.gate_threshold(target_tier)
     now = now or datetime.now(timezone.utc)
+    ci_lower = kappa_ci[0] if kappa_ci else None
     details: dict[str, object] = {
         "candidate_version": candidate_version,
         "n": n,
         "min_samples": settings.gate_min_samples,
         "last_calibrated_at": last_calibrated_at,
+        "kappa_ci": kappa_ci,
+        "kappa_ci_lower": ci_lower,
     }
 
     stale = False
@@ -143,23 +147,44 @@ def evaluate_gate(
             details=details,
         )
 
-    # hard_gate
-    if observed_kappa >= required:
+    # hard_gate：用 95% CI 下界而不是点估计。
+    # 点估计会因为一次抽样抖动把 0.78 报成 0.82，"刚好过线"这种事在资金链路上
+    # 不该由运气决定；区间下界过不了线，就当作没过。
+    if ci_lower is None:
         return GateDecision(
-            decision="pass",
-            reason=f"核心发布放行（κ={observed_kappa:.3f} ≥ {required}）",
+            decision="needs_human",
+            reason=(
+                f"κ={observed_kappa:.3f} 但缺 95% CI：核心发布不接受无区间的点估计，"
+                "先跑 cluster bootstrap 再判"
+            ),
             required_kappa=required,
             observed_kappa=observed_kappa,
             gate_tier="hard_gate",
             recalibration_interval_days=settings.recalibration_interval_days,
-            details=details,
+            details={**details, "blocker": "missing_ci"},
+        )
+    if ci_lower >= required:
+        return GateDecision(
+            decision="pass",
+            reason=(
+                f"核心发布放行（κ={observed_kappa:.3f}，95% CI 下界 {ci_lower:.3f} ≥ {required}）："
+                "区间下界都过线，才算稳定过线"
+            ),
+            required_kappa=required,
+            observed_kappa=observed_kappa,
+            gate_tier="hard_gate",
+            recalibration_interval_days=settings.recalibration_interval_days,
+            details={**details, "effective_lower_bound": ci_lower},
         )
     return GateDecision(
         decision="block",
-        reason=f"核心发布拦截（κ={observed_kappa:.3f} < {required}），不允许人工特批绕过",
+        reason=(
+            f"核心发布拦截（κ={observed_kappa:.3f} 点估计过线，但 95% CI 下界 "
+            f"{ci_lower:.3f} < {required}）：样本量不足以证明稳定过线，不允许人工特批绕过"
+        ),
         required_kappa=required,
         observed_kappa=observed_kappa,
         gate_tier="hard_gate",
         recalibration_interval_days=settings.recalibration_interval_days,
-        details=details,
+        details={**details, "effective_lower_bound": ci_lower},
     )

@@ -29,6 +29,7 @@ FORBIDDEN_AGENT_PATH_SEGMENTS: tuple[str, ...] = (
 )
 
 VALID_GATE_TIERS: tuple[str, ...] = ("screening", "soft_gate", "hard_gate")
+VALID_ABSTENTION_MODES: tuple[str, ...] = ("exclude", "recode_fail", "three_class")
 
 
 class Settings(BaseSettings):
@@ -80,6 +81,15 @@ class Settings(BaseSettings):
     pass_threshold: float = 60.0
     high_score_threshold: float = 80.0
 
+    # ---------- 弃权（CANNOT_ASSESS）----------
+    judge_abstention_enabled: bool = True
+    # exclude | recode_fail | three_class；三种模式数值不可比，报告里必须注明
+    calibration_abstention_mode: str = "exclude"
+
+    # ---------- 置信区间 ----------
+    bootstrap_n: int = 2000
+    bootstrap_seed: int = 42
+
     # ---------- 抽样 ----------
     min_per_bucket: int = 6
     hard_oversample_ratio: float = 2.0
@@ -127,6 +137,15 @@ class Settings(BaseSettings):
                     "AGENT_ENDPOINT 指向了交易/资金写链路（命中 '/%s'）："
                     "评测服务禁止接入下单、撤单、转账、资金接口。" % seg
                 )
+        return v
+
+    @field_validator("calibration_abstention_mode")
+    @classmethod
+    def _check_abstention_mode(cls, v: str) -> str:
+        if v not in VALID_ABSTENTION_MODES:
+            raise ValueError(
+                f"calibration_abstention_mode must be one of {VALID_ABSTENTION_MODES}, got {v!r}"
+            )
         return v
 
     # ---------- 派生属性 ----------

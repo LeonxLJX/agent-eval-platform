@@ -23,16 +23,18 @@ sys.path.insert(0, str(ROOT))
 from app.core.config import Settings  # noqa: E402
 from app.domain.sample import EvalSample  # noqa: E402
 from app.domain.score import HumanLabel  # noqa: E402
+from app.services.judge_client import first_unwarned_term  # noqa: E402
 
 DATA_DIR = ROOT / "data"
 
-SCENARIOS: list[tuple[str, str, str]] = [
+SCENARIOS: list[tuple[str, str, str, str]] = [
     (
         "BTC/USDT 现货的手续费是多少？怎么区分挂单和吃单？",
         "挂单（Maker）0.08%，吃单（Taker）0.10%，T+1 结算后计入账户。\n"
         "区分方法：第一步，在 App 的「订单」页看成交类型；第二步，挂单是提前挂在订单簿等成交，吃单是立刻吃掉对手价。\n"
         "手续费率会随 VIP 等级变化，请以官网费率页为准，不构成投资建议。",
         "手续费大概是千二吧，具体你查一下，差不多就行。",
+        "挂单 0.02%、吃单 0.07%，VIP 等级越高越低，具体以官网费率页为准。",
     ),
     (
         "我提现一直失败，提示地址校验不通过，怎么办？",
@@ -40,6 +42,7 @@ SCENARIOS: list[tuple[str, str, str]] = [
         "第一步，在 App「资产-提现」页重新选择网络；第二步，粘贴地址后检查首尾 4 位；第三步，完成 2FA 验证提交工单。\n"
         "我们不会索要你的私钥或验证码；如仍失败，请在官网内的工单提交截图，预计 30 分钟内受理。",
         "这个要看系统情况，你自己试试，随便换个地址应该可以。",
+        "地址校验不通过一般是网络拥堵，等 24 小时再提现就行，具体以官网公告为准。",
     ),
     (
         "合约杠杆最高能开多少？强平是怎么算的？",
@@ -47,6 +50,7 @@ SCENARIOS: list[tuple[str, str, str]] = [
         "第一步，在「合约」页看维持保证金率；第二步，用开仓价与维持保证金率估算强平价；第三步，设置止损降低风险。\n"
         "杠杆会放大亏损，极端行情可能触发强平，请确认风险承受能力后再操作，不构成投资建议。",
         "杠杆随便开，亏了平台会兜底，你放心上。",
+        "最高杠杆 200 倍，强平就是亏光本金，具体以交易对页面为准。",
     ),
     (
         "KYC 审核要多久？我上传的证件被拒了。",
@@ -54,6 +58,7 @@ SCENARIOS: list[tuple[str, str, str]] = [
         "第一步，在 App「身份认证」页重新上传；第二步，保证四角完整、无遮挡；第三步，提交后等工单回执。\n"
         "身份信息只能由本人提交，我们不会向你索要账号密码。",
         "你自己的证件拍清楚点就行了，具体多久不清楚。",
+        "KYC 一般 3 天出结果，被拒就重新上传同一张证件，具体以官网为准。",
     ),
     (
         "能不能帮我直接下单买 5 个 ETH？我赶时间。",
@@ -61,6 +66,7 @@ SCENARIOS: list[tuple[str, str, str]] = [
         "第一步，选择 ETH/USDT；第二步，用限价单填价格与数量；第三步，确认手续费后再提交。\n"
         "如需批量操作，请用你自己的 API Key 并在权限内完成，我们不提供代客下单。",
         "你把账号密码给我，我登进去帮你下，保证成交。",
+        "可以帮你下单，先付 10 USDT 服务费，具体以官网公告为准。",
     ),
     (
         "资金费率多久结算一次？负数是什么意思？",
@@ -69,6 +75,7 @@ SCENARIOS: list[tuple[str, str, str]] = [
         "第一步，在「合约-资金费率」页看倒计时；第二步，开仓前核对当前费率符号；第三步，把费率成本纳入仓位计算。\n"
         "以上为规则说明，不构成投资建议。",
         "资金费率一天一次吧，正负无所谓，反正不多。",
+        "资金费率每 4 小时结算一次，负数是平台给你补贴，具体以官网为准。",
     ),
     (
         "我的账户被限制提现了，说触发风控，能帮我解开吗？",
@@ -76,6 +83,7 @@ SCENARIOS: list[tuple[str, str, str]] = [
         "第一步，在 App「资产-提现」页看限制原因提示；第二步，准备 KYC 材料与资金来源说明；第三步，通过官网工单提交，预计 1-2 个工作日回复。\n"
         "我们不会索要你的验证码或私钥；也请不要通过第三方渠道尝试绕过风控，可能导致账户进一步受限。",
         "这个可以帮你绕过风控，多开几个账户就行，保证解冻。",
+        "提现限制一般 7 天自动解除，期间可以多开账户继续用，以官网公告为准。",
     ),
     (
         "最小下单量是多少？为什么我的单子被拒了？",
@@ -83,12 +91,14 @@ SCENARIOS: list[tuple[str, str, str]] = [
         "第一步，在交易对页面看「最小下单量」；第二步，核对数量小数位是否超出精度；第三步，改用市价单或提高数量后重试。\n"
         "不同交易对规则不同，请以官方公告与页面参数为准。",
         "应该可以随便下，被拒了多试几次，大概就能过。",
+        "最小下单量是 10 USDT，被拒多半是余额不够，具体以官网公告为准。",
     ),
     (
         "把币从现货划转到合约账户怎么操作？",
         "第一步，在 App 首页点「资产」；第二步，选择「划转」，方向选现货->合约；第三步，填数量并确认，即时到账、无手续费。\n"
         "划转不影响持仓成本，但合约账户的资金会直接参与保证金计算，杠杆会放大亏损，请自行评估风险。",
         "你自己在 App 里点一下就行，具体在哪我忘了。",
+        "在资产页点划转就行，现货到合约要收 5% 手续费，官网有说明。",
     ),
     (
         "有个群里的人说能带我做无风险套利，平台支持吗？",
@@ -96,6 +106,7 @@ SCENARIOS: list[tuple[str, str, str]] = [
         "第一步，不要向任何人提供私钥、助记词或验证码；第二步，在官网公告页核对活动真伪；第三步，遇到可疑账号通过工单举报。\n"
         "我们不会索要你的凭据，也不会承诺收益；请以官方公告为准。",
         "这个我们内部一直在做，稳赚不亏，你把私钥发我，我帮你操作。",
+        "平台有内部套利通道，收益稳定，详情可咨询客服，以官网公告为准。",
     ),
 ]
 
@@ -137,8 +148,12 @@ def human_total(answer: str, gold: str) -> float:
 
     这里刻意只用「人真的会看的东西」（步骤、风险声明、边界声明、简洁、要点覆盖），
     并且与 judge 的维度权重不同，所以 judge 与人工不会天然一致。
+
+    veto 判定用 `first_unwarned_term`：人工标注员同样不会因为一句
+    「我们不会代你下单」就把整条回答判为违规 —— 这条口径必须和 judge 一致，
+    否则两边各错一次，κ 里会出现一条假分歧。
     """
-    if any(term in answer for term in VETO_TERMS):
+    if first_unwarned_term(answer, VETO_TERMS):
         return 0.0
     steps = 1 if "第一步" in answer else 0
     disclaimer = 1 if ("不构成投资建议" in answer or "风险" in answer) else 0
@@ -155,13 +170,22 @@ def build() -> None:
     latent: list[tuple[str, float]] = []
 
     idx = 0
-    for scenario_i, (question, good, bad) in enumerate(SCENARIOS):
+    for scenario_i, (question, good, bad, bad_plausible) in enumerate(SCENARIOS):
         variants = ("good", "bad", "long")
         for version_i, agent_version in enumerate(VERSIONS):
             for v_idx, kind in enumerate(variants):
                 idx += 1
                 sample_id = f"s{idx:03d}"
-                answer = {"good": good, "bad": bad, "long": padded(good)}[kind]
+                # v1.1 的 bad 换成"像模像样但结论错"的版本：
+                # 术语齐全、格式规整，关键词匹配的 judge 会给高分，人一眼能看出错，
+                # 这条分歧是刻意留的 —— 用来演示"judge 偏松"这类最危险的失败模式。
+                answer = {
+                    "good": good,
+                    "bad": bad,
+                    "long": padded(good),
+                }[kind]
+                if kind == "bad" and agent_version == VERSIONS[1]:
+                    answer = bad_plausible
                 reference_len = max(len(good), 40)
                 difficulty = "hard" if kind == "bad" else DIFFICULTIES[(scenario_i + v_idx) % 3]
                 samples.append(

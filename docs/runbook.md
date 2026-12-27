@@ -18,10 +18,17 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```bash
 0 2 * * * cd /srv/agent_eval && .venv/bin/python scripts/run_calibration.py --n 200 \
          >> var/logs/calibration.log 2>&1
+0 3 * * * cd /srv/agent_eval && .venv/bin/python scripts/error_analysis.py \
+         --n 200 --out docs/error_analysis.md >> var/logs/error_analysis.log 2>&1
 ```
 
 校准结果落在 `var/reports/calibration_<judge_version>.json`，
 同时写入审计库（若配置了 `AUDIT_DB_URL`）。
+错误分析产出 `docs/error_analysis.md`：不一致样本逐条归因 + 类别分布 + φ/漂移。
+**改 rubric / 阈值之后必须重跑它**，否则"修好了没有"没有证据。
+
+每天进站先看三个数：`judge_vs_human_kappa`（点估计）、`judge_vs_human_kappa_ci`（区间下界）、
+`ordinal.quadratic_weighted_kappa`（档位级一致性）。其中 **CI 下界才是 hard gate 的判据**。
 
 ## judge 模型升级流程
 
@@ -45,6 +52,9 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 |---|---|
 | `/eval/calibrate` 返回 409 | 该批样本是否有人工标注；`blind` 是否被误设 False |
 | κ 异常低（<0.3） | 先看 `human_ceiling_kappa`：天花板低是标注口径问题，不是 judge 问题 |
-| 门禁一直 `needs_human` | `n < GATE_MIN_SAMPLES`、校准过期、或 judge 版本与报告不一致 |
+| κ 为 `null` | `degenerate_reasons`：多半是某个桶全同标签（Pe=1），补该桶的多样性样本 |
+| `by_length.*.kappa` 为 null | 该桶人工/judge 只有一种标签；先看 `n`，再决定是补样本还是改口径 |
+| 门禁一直 `needs_human` | `n < GATE_MIN_SAMPLES`、校准过期、`kappa_undefined`、`three_class_report`、`missing_ci`，或 judge 版本与报告不一致 |
+| hard gate 被 `block` 但 κ 点估计过线 | 正常：CI 下界没过线。补样本把区间收窄，别去改阈值 |
 | `/eval/run` 503/502 | agent 熔断 / judge 上游限流；看审计日志里的 `agent.invoke`、`judge.score` |
 | 报告里 `stale=true` | 超过 `RECALIBRATION_INTERVAL_DAYS`，重跑校准 |

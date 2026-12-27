@@ -24,7 +24,11 @@ jobs:
         run: python scripts/gen_demo_data.py
       - name: Tests
         run: pytest -q
+      - name: Lint (pyflakes/error classes only)
+        run: python -m ruff check app scripts tests --select F,E9
       - name: Read-only red line check
         run: python scripts/verify_readonly.py
       - name: Calibration smoke test (mock judge)
         run: python scripts/run_calibration.py
+      - name: Error analysis doc (must keep generating)
+        run: python scripts/error_analysis.py

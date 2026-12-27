@@ -38,9 +38,17 @@ def test_soft_gate_pass_grey_and_block(settings: Settings) -> None:
     assert _gate(settings, "soft_gate", 0.2).decision == "block"
 
 
-def test_hard_gate_is_strict(settings: Settings) -> None:
-    assert _gate(settings, "hard_gate", 0.85).decision == "pass"
-    assert _gate(settings, "hard_gate", 0.75).decision == "block"
+def test_hard_gate_uses_ci_lower_bound(settings: Settings) -> None:
+    # 核心发布看区间下界：点估计过线不算过线
+    assert _gate(settings, "hard_gate", 0.85, kappa_ci=[0.82, 0.94]).decision == "pass"
+    blocked = _gate(settings, "hard_gate", 0.85, kappa_ci=[0.70, 0.95])
+    assert blocked.decision == "block"
+    assert blocked.details["effective_lower_bound"] == 0.70
+
+    # 没有区间就退回人工：不给"刚好过线"的运气留口子
+    no_ci = _gate(settings, "hard_gate", 0.85)
+    assert no_ci.decision == "needs_human"
+    assert no_ci.details["blocker"] == "missing_ci"
 
 
 def test_insufficient_samples_blocks_auto_pass(settings: Settings) -> None:

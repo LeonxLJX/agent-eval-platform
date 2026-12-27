@@ -1,6 +1,6 @@
 [project]
 name = "agent-eval-platform"
-version = "0.1.0"
+version = "0.2.0"
 description = "LLM-as-Judge 评测与 Judge 校准服务（交易所旁路质量中台）"
 requires-python = ">=3.11"
 

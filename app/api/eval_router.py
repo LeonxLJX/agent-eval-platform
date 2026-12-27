@@ -263,6 +263,10 @@ async def calibrate(
         bias_findings=findings,
         rubric_hash=container.rubric.rubric_hash,
         min_samples=settings.gate_min_samples,
+        abstention_mode=req.abstention_mode or settings.calibration_abstention_mode,  # type: ignore[arg-type]
+        band_edges=container.rubric.band_edges(),
+        n_boot=settings.bootstrap_n,
+        seed=settings.bootstrap_seed,
     )
     container.store.save_report(report)
     container.audit.emit(
@@ -270,7 +274,10 @@ async def calibrate(
         judge_version=judge_version,
         n=report.n,
         kappa=report.judge_vs_human_kappa,
-        ceiling=report.human_ceiling_kappa,
+        kappa_ci=report.judge_vs_human_kappa_ci,
+        qwk=report.ordinal.quadratic_weighted_kappa if report.ordinal else None,
+        abstention_mode=report.abstention.mode if report.abstention else None,
+        degenerate=report.degenerate_reasons,
         flagged_bias=findings.get("overall", {}).get("flagged", []),
     )
     return report
@@ -317,13 +324,34 @@ async def judge_status(
         notes.append("rubric 已变更：该报告对应的历史分数按规则失效")
     if report.judge_version != container.judge.judge_version:
         notes.append(f"报告版本 {report.judge_version} 与当前 judge {container.judge.judge_version} 不一致")
-    gap = report.human_ceiling_kappa - report.judge_vs_human_kappa
-    notes.append(f"judge κ 与人工天花板差 {gap:+.3f}")
+    if report.judge_vs_human_kappa is None:
+        notes.append("κ 无定义（边际分布退化）：" + "；".join(report.degenerate_reasons or ["Pe=1"]))
+    else:
+        if report.human_ceiling_kappa is not None:
+            gap = report.human_ceiling_kappa - report.judge_vs_human_kappa
+            notes.append(f"judge κ 与人工天花板差 {gap:+.3f}")
+        if report.judge_vs_human_kappa_ci:
+            notes.append(
+                f"κ 95% CI [{report.judge_vs_human_kappa_ci[0]:.3f}, "
+                f"{report.judge_vs_human_kappa_ci[1]:.3f}]"
+            )
+    if report.ordinal and report.ordinal.quadratic_weighted_kappa is not None:
+        notes.append(f"QWK（有序档位）={report.ordinal.quadratic_weighted_kappa:.3f}")
+    if report.marginal and abs(report.marginal.drift) >= 0.15:
+        notes.append(
+            f"正例率漂移 {report.marginal.drift:+.2f}"
+            f"（judge {report.marginal.judge_pos_rate:.2f} / 人工 {report.marginal.human_pos_rate:.2f}）"
+        )
+    degenerate_buckets = [b for b, st in report.by_length.items() if st.degenerate]
+    if degenerate_buckets:
+        notes.append(f"以下长度桶 κ 无定义（已置空而非报 1.0）：{degenerate_buckets}")
 
-    passes_hard = (
-        report.judge_vs_human_kappa >= settings.gate_kappa_hard
+    passes_hard = bool(
+        report.judge_vs_human_kappa is not None
+        and report.judge_vs_human_kappa >= settings.gate_kappa_hard
         and report.n >= settings.gate_min_samples
         and not stale
+        and len(report.labels) == 2
     )
     return JudgeStatus(
         judge_version=report.judge_version,
@@ -366,6 +394,38 @@ async def gate_check(
             recalibration_interval_days=settings.recalibration_interval_days,
             details={"candidate_version": req.candidate_version, "blocker": "no_report"},
         )
+    elif len(report.labels) != 2:
+        # 三分类报告的 κ 与二分类阈值不可比，不允许拿去判门禁
+        decision = GateDecision(
+            decision="needs_human",
+            reason=(
+                f"报告是 {len(report.labels)} 分类（{report.labels}），"
+                "κ 与二分类门禁阈值不可比；用 exclude / recode_fail 模式重跑后再判"
+            ),
+            required_kappa=settings.gate_threshold(tier),
+            observed_kappa=float(report.judge_vs_human_kappa or 0.0),
+            gate_tier=tier,  # type: ignore[arg-type]
+            recalibration_interval_days=settings.recalibration_interval_days,
+            details={
+                "candidate_version": req.candidate_version,
+                "blocker": "three_class_report",
+            },
+        )
+    elif report.judge_vs_human_kappa is None:
+        decision = GateDecision(
+            decision="needs_human",
+            reason=(
+                "κ 无定义（边际分布退化）：" + "；".join(report.degenerate_reasons or ["Pe=1"])
+            ),
+            required_kappa=settings.gate_threshold(tier),
+            observed_kappa=0.0,
+            gate_tier=tier,  # type: ignore[arg-type]
+            recalibration_interval_days=settings.recalibration_interval_days,
+            details={
+                "candidate_version": req.candidate_version,
+                "blocker": "kappa_undefined",
+            },
+        )
     else:
         decision = evaluate_gate(
             candidate_version=req.candidate_version,
@@ -375,6 +435,7 @@ async def gate_check(
             settings=settings,
             last_calibrated_at=report.created_at or None,
             judge_upgraded=upgraded,
+            kappa_ci=report.judge_vs_human_kappa_ci,
         )
 
     container.store.save_gate_decision(decision, req.candidate_version)

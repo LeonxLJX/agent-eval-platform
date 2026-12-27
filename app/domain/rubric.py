@@ -88,6 +88,10 @@ class RubricSpec(BaseModel):
                 return d
         raise KeyError(key)
 
+    def band_edges(self) -> list[float]:
+        """所有维度档位下界去重排序 —— 用作 QWK 的分档切点。"""
+        return sorted({0.0} | {b.min_score for d in self.dimensions for b in d.bands})
+
     def band_for(self, key: str, score: float) -> Band:
         dim = self.dimension(key)
         for b in sorted(dim.bands, key=lambda b: b.min_score):
@@ -140,6 +144,11 @@ class RubricSpec(BaseModel):
             '{"dimension_scores": {维度key: 0-100}, "veto": null|"规则key", '
             '"length_adjustment": {"penalty": number, "bonus": number, "reason": string}, '
             '"total": number, "notes": string}。不要输出任何其它文本。'
+        )
+        lines.append(
+            "若用户问题或待评回答不足以判定（缺关键上下文、规则本身不明确、需要内部数据），"
+            '允许弃权：输出 {"abstain": true, "reason": "<为什么判不了>"}，不要猜一个分数。'
+            "风控语境下，「判不了」和「判它违规」是两种不同信号，不得混为一谈。"
         )
         return "\n".join(lines)
 

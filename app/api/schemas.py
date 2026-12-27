@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -24,6 +24,10 @@ class CalibrateRequest(BaseModel):
     judge_version: str | None = None
     n: int | None = Field(default=None, ge=2, le=2000)
     buckets: list[str] | None = None
+    abstention_mode: Literal["exclude", "recode_fail", "three_class"] | None = Field(
+        default=None,
+        description="弃权处理方式；三种模式数值不可比，报告里会写明实际用的哪一种",
+    )
 
 
 class GateCheckRequest(BaseModel):

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Agent Eval Platform
   description: 交易所旁路质量中台：AI Agent 自动打分 + LLM-as-Judge 校准 + 上线门禁
-  version: 0.1.0
+  version: 0.2.0
 paths:
   /eval/run:
     post:
@@ -149,6 +149,37 @@ paths:
                 title: Response Health Health Get
 components:
   schemas:
+    AbstentionStats:
+      properties:
+        mode:
+          type: string
+          enum:
+          - exclude
+          - recode_fail
+          - three_class
+          title: Mode
+        n_abstained:
+          type: integer
+          title: N Abstained
+        coverage:
+          type: number
+          title: Coverage
+        n_used:
+          type: integer
+          title: N Used
+        three_class_kappa:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Three Class Kappa
+      type: object
+      required:
+      - mode
+      - n_abstained
+      - coverage
+      - n_used
+      title: AbstentionStats
+      description: 弃权（CANNOT_ASSESS）处理方式必须显式披露，三种模式数值不可比。
     BucketSummary:
       properties:
         n:
@@ -191,6 +222,16 @@ components:
             type: array
           - type: 'null'
           title: Buckets
+        abstention_mode:
+          anyOf:
+          - type: string
+            enum:
+            - exclude
+            - recode_fail
+            - three_class
+          - type: 'null'
+          title: Abstention Mode
+          description: 弃权处理方式；三种模式数值不可比，报告里会写明实际用的哪一种
       additionalProperties: false
       type: object
       title: CalibrateRequest
@@ -203,10 +244,14 @@ components:
           type: integer
           title: N
         human_ceiling_kappa:
-          type: number
+          anyOf:
+          - type: number
+          - type: 'null'
           title: Human Ceiling Kappa
         judge_vs_human_kappa:
-          type: number
+          anyOf:
+          - type: number
+          - type: 'null'
           title: Judge Vs Human Kappa
         agreement_rate:
           type: number
@@ -251,6 +296,49 @@ components:
           type: string
           title: Recommendation
           default: ''
+        labels:
+          items:
+            type: string
+          type: array
+          title: Labels
+          default:
+          - pass
+          - fail
+        judge_vs_human_kappa_ci:
+          anyOf:
+          - items:
+              type: number
+            type: array
+          - type: 'null'
+          title: Judge Vs Human Kappa Ci
+        human_ceiling_kappa_ci:
+          anyOf:
+          - items:
+              type: number
+            type: array
+          - type: 'null'
+          title: Human Ceiling Kappa Ci
+        marginal:
+          anyOf:
+          - $ref: '#/components/schemas/MarginalStats'
+          - type: 'null'
+        ordinal:
+          anyOf:
+          - $ref: '#/components/schemas/OrdinalStats'
+          - type: 'null'
+        abstention:
+          anyOf:
+          - $ref: '#/components/schemas/AbstentionStats'
+          - type: 'null'
+        ci_method:
+          type: string
+          title: Ci Method
+          default: ''
+        degenerate_reasons:
+          items:
+            type: string
+          type: array
+          title: Degenerate Reasons
       additionalProperties: false
       type: object
       required:
@@ -521,7 +609,9 @@ components:
     LengthBucketStats:
       properties:
         kappa:
-          type: number
+          anyOf:
+          - type: number
+          - type: 'null'
           title: Kappa
         n:
           type: integer
@@ -529,12 +619,102 @@ components:
         high_score_ratio:
           type: number
           title: High Score Ratio
+        degenerate:
+          type: boolean
+          title: Degenerate
+          default: false
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
       type: object
       required:
       - kappa
       - n
       - high_score_ratio
       title: LengthBucketStats
+    MarginalStats:
+      properties:
+        judge_pos_rate:
+          type: number
+          title: Judge Pos Rate
+        human_pos_rate:
+          type: number
+          title: Human Pos Rate
+        drift:
+          type: number
+          title: Drift
+        phi:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Phi
+        observed_agreement:
+          type: number
+          title: Observed Agreement
+        expected_agreement:
+          type: number
+          title: Expected Agreement
+        n:
+          type: integer
+          title: N
+      type: object
+      required:
+      - judge_pos_rate
+      - human_pos_rate
+      - drift
+      - phi
+      - observed_agreement
+      - expected_agreement
+      - n
+      title: MarginalStats
+      description: '边际分布披露：judge 与人工的正例比例差了多少。
+
+
+        这是"κ 低"最常见的真因：判定基准整体偏移（marginal / base-rate drift），
+
+        而不是随机噪声。φ 系数专门量化这个偏移方向。'
+    OrdinalStats:
+      properties:
+        quadratic_weighted_kappa:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quadratic Weighted Kappa
+        band_edges:
+          items:
+            type: number
+          type: array
+          title: Band Edges
+        n_bands:
+          type: integer
+          title: N Bands
+        n:
+          type: integer
+          title: N
+        degenerate:
+          type: boolean
+          title: Degenerate
+          default: false
+        kappa_ci:
+          anyOf:
+          - items:
+              type: number
+            type: array
+          - type: 'null'
+          title: Kappa Ci
+      type: object
+      required:
+      - quadratic_weighted_kappa
+      - band_edges
+      - n_bands
+      - n
+      title: OrdinalStats
+      description: '有序一致性：同一批分数按 rubric 档位分档后算 quadratic weighted κ。
+
+
+        二分类 κ 把"差半档"和"差四档"同罪，QWK 不会。二者必须同时报。'
     ValidationError:
       properties:
         loc:

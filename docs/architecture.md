@@ -47,6 +47,21 @@
 |---|---|
 | agent 连续失败 5 次 | 熔断 30s，期间直接 `CircuitOpenError`，不重试打爆下游 |
 | judge 返回非 JSON | 重试 `JUDGE_MAX_RETRIES` 次，仍失败抛 502，不伪造分数 |
+| judge 明确弃权（`{"abstain": true}`） | 记为 `cannot_assess`，按 `CALIBRATION_ABSTENTION_MODE` 处理并报 coverage |
 | 没有人工标注 | `/eval/calibrate` 返回 409，提示先做双盲标注 |
 | 样本量不足 / 校准过期 | 门禁一律 `needs_human`，不降级成 `pass` |
+| κ 无定义（Pe=1） | `kappa=null` + `degenerate_marginal`，门禁 `needs_human`（`blocker=kappa_undefined`） |
+| 报告是三分类 | 不能判二分类门禁 → `needs_human`（`blocker=three_class_report`） |
+| hard gate 缺 CI | `needs_human`（`blocker=missing_ci`），不接受点估计放行 |
 | judge 模型或 rubric 升级 | `judge_version` 变化，历史分数失效，必须重校 |
+
+## 6 · 统计口径放在哪一层
+
+| 口径 | 代码位置 | 为什么在这一层 |
+|---|---|---|
+| κ / QWK / φ / 混淆矩阵 / per-class | `services/calibration.py` | 纯计算，可单测手算复核，不碰 IO |
+| 聚类 bootstrap CI | `services/calibration.py::cluster_bootstrap_ci` | 需要知道抽样层级，与抽样器共用 `(bucket, difficulty, agent_version)` 定义 |
+| 退化判定（null + reason） | `services/calibration.py` + `domain/report.py::LengthBucketStats` | 契约层要能表达"无定义"，否则调用方必然把它当 1.0 用 |
+| 弃权三态 | `domain/score.py::JudgeScore.as_label` + `services/calibration.py` | 标签空间决定混淆矩阵维度，必须在装配报告时一次定死 |
+| 门禁语义 | `services/gate.py` | 决策层，独立于指标计算，便于按 tier 改阈值而不动统计 |
+| 错误分析归因 | `services/error_analysis.py` + `scripts/error_analysis.py` | 规则化归因，与报告同源数据，改 rubric 后重跑即可比较 |
