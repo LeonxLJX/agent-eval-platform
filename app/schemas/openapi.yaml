@@ -1,0 +1,563 @@
+openapi: 3.1.0
+info:
+  title: Agent Eval Platform
+  description: 交易所旁路质量中台：AI Agent 自动打分 + LLM-as-Judge 校准 + 上线门禁
+  version: 0.1.0
+paths:
+  /eval/run:
+    post:
+      tags:
+      - eval
+      summary: Run Eval
+      operationId: run_eval_eval_run_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvalRunRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvalRunResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /eval/calibrate:
+    post:
+      tags:
+      - eval
+      summary: Calibrate
+      operationId: calibrate_eval_calibrate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalibrateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalibrationReport'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /eval/judge/status:
+    get:
+      tags:
+      - eval
+      summary: Judge Status
+      operationId: judge_status_eval_judge_status_get
+      parameters:
+      - name: judge_version
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Judge Version
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JudgeStatus'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /eval/gate/check:
+    post:
+      tags:
+      - eval
+      summary: Gate Check
+      operationId: gate_check_eval_gate_check_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GateCheckRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GateDecision'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /eval/judge/invalidate:
+    post:
+      tags:
+      - eval
+      summary: Invalidate Judge
+      operationId: invalidate_judge_eval_judge_invalidate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvalidateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Invalidate Judge Eval Judge Invalidate Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Health Health Get
+components:
+  schemas:
+    BucketSummary:
+      properties:
+        n:
+          type: integer
+          title: N
+        mean_score:
+          type: number
+          title: Mean Score
+        pass_rate:
+          type: number
+          title: Pass Rate
+        high_score_ratio:
+          type: number
+          title: High Score Ratio
+      type: object
+      required:
+      - n
+      - mean_score
+      - pass_rate
+      - high_score_ratio
+      title: BucketSummary
+    CalibrateRequest:
+      properties:
+        judge_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Judge Version
+        n:
+          anyOf:
+          - type: integer
+            maximum: 2000.0
+            minimum: 2.0
+          - type: 'null'
+          title: N
+        buckets:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Buckets
+      additionalProperties: false
+      type: object
+      title: CalibrateRequest
+    CalibrationReport:
+      properties:
+        judge_version:
+          type: string
+          title: Judge Version
+        n:
+          type: integer
+          title: N
+        human_ceiling_kappa:
+          type: number
+          title: Human Ceiling Kappa
+        judge_vs_human_kappa:
+          type: number
+          title: Judge Vs Human Kappa
+        agreement_rate:
+          type: number
+          title: Agreement Rate
+        per_class:
+          additionalProperties:
+            $ref: '#/components/schemas/ClassMetrics'
+          type: object
+          title: Per Class
+        confusion_matrix:
+          items:
+            items:
+              type: integer
+            type: array
+          type: array
+          title: Confusion Matrix
+        by_length:
+          additionalProperties:
+            $ref: '#/components/schemas/LengthBucketStats'
+          type: object
+          title: By Length
+        bias_findings:
+          additionalProperties: true
+          type: object
+          title: Bias Findings
+        pass_at_threshold:
+          type: number
+          title: Pass At Threshold
+        threshold:
+          type: number
+          title: Threshold
+          default: 60.0
+        rubric_hash:
+          type: string
+          title: Rubric Hash
+          default: ''
+        created_at:
+          type: string
+          title: Created At
+          default: ''
+        recommendation:
+          type: string
+          title: Recommendation
+          default: ''
+      additionalProperties: false
+      type: object
+      required:
+      - judge_version
+      - n
+      - human_ceiling_kappa
+      - judge_vs_human_kappa
+      - agreement_rate
+      - per_class
+      - confusion_matrix
+      - by_length
+      - bias_findings
+      - pass_at_threshold
+      title: CalibrationReport
+    ClassMetrics:
+      properties:
+        precision:
+          type: number
+          title: Precision
+        recall:
+          type: number
+          title: Recall
+        f1:
+          type: number
+          title: F1
+      type: object
+      required:
+      - precision
+      - recall
+      - f1
+      title: ClassMetrics
+    EvalRunRequest:
+      properties:
+        agent_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Agent Version
+        sample_ids:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Sample Ids
+        filters:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Filters
+          description: '按字段过滤样本，如 {''bucket'': ''long'', ''difficulty'': ''hard''}'
+        sample_size:
+          anyOf:
+          - type: integer
+            maximum: 2000.0
+            minimum: 1.0
+          - type: 'null'
+          title: Sample Size
+      additionalProperties: false
+      type: object
+      title: EvalRunRequest
+    EvalRunResult:
+      properties:
+        agent_version:
+          type: string
+          title: Agent Version
+        judge_version:
+          type: string
+          title: Judge Version
+        n:
+          type: integer
+          title: N
+        pass_rate:
+          type: number
+          title: Pass Rate
+        mean_score:
+          type: number
+          title: Mean Score
+        by_bucket:
+          additionalProperties:
+            $ref: '#/components/schemas/BucketSummary'
+          type: object
+          title: By Bucket
+        score_distribution:
+          additionalProperties:
+            type: number
+          type: object
+          title: Score Distribution
+        trace_id:
+          type: string
+          title: Trace Id
+        rubric_hash:
+          type: string
+          title: Rubric Hash
+        sample_ids:
+          items:
+            type: string
+          type: array
+          title: Sample Ids
+        failures:
+          type: integer
+          title: Failures
+          default: 0
+        failure_details:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Failure Details
+      type: object
+      required:
+      - agent_version
+      - judge_version
+      - n
+      - pass_rate
+      - mean_score
+      - by_bucket
+      - score_distribution
+      - trace_id
+      - rubric_hash
+      - sample_ids
+      title: EvalRunResult
+    GateCheckRequest:
+      properties:
+        candidate_version:
+          type: string
+          title: Candidate Version
+        target_tier:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Target Tier
+        judge_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Judge Version
+        judge_upgraded:
+          type: boolean
+          title: Judge Upgraded
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - candidate_version
+      title: GateCheckRequest
+    GateDecision:
+      properties:
+        decision:
+          type: string
+          enum:
+          - pass
+          - block
+          - needs_human
+          title: Decision
+        reason:
+          type: string
+          title: Reason
+        required_kappa:
+          type: number
+          title: Required Kappa
+        observed_kappa:
+          type: number
+          title: Observed Kappa
+        gate_tier:
+          type: string
+          enum:
+          - screening
+          - soft_gate
+          - hard_gate
+          title: Gate Tier
+        recalibration_interval_days:
+          type: integer
+          title: Recalibration Interval Days
+          default: 1
+        details:
+          additionalProperties: true
+          type: object
+          title: Details
+      additionalProperties: false
+      type: object
+      required:
+      - decision
+      - reason
+      - required_kappa
+      - observed_kappa
+      - gate_tier
+      title: GateDecision
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    InvalidateRequest:
+      properties:
+        judge_version:
+          type: string
+          title: Judge Version
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+      additionalProperties: false
+      type: object
+      required:
+      - judge_version
+      title: InvalidateRequest
+    JudgeStatus:
+      properties:
+        judge_version:
+          type: string
+          title: Judge Version
+        latest_kappa:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Latest Kappa
+        passes_hard_gate:
+          type: boolean
+          title: Passes Hard Gate
+        gate_tier:
+          type: string
+          enum:
+          - screening
+          - soft_gate
+          - hard_gate
+          title: Gate Tier
+        n:
+          type: integer
+          title: N
+        last_calibrated_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Calibrated At
+        recalibration_interval_days:
+          type: integer
+          title: Recalibration Interval Days
+        stale:
+          type: boolean
+          title: Stale
+        notes:
+          items:
+            type: string
+          type: array
+          title: Notes
+        rubric_hash:
+          type: string
+          title: Rubric Hash
+          default: ''
+      type: object
+      required:
+      - judge_version
+      - latest_kappa
+      - passes_hard_gate
+      - gate_tier
+      - n
+      - last_calibrated_at
+      - recalibration_interval_days
+      - stale
+      title: JudgeStatus
+    LengthBucketStats:
+      properties:
+        kappa:
+          type: number
+          title: Kappa
+        n:
+          type: integer
+          title: N
+        high_score_ratio:
+          type: number
+          title: High Score Ratio
+      type: object
+      required:
+      - kappa
+      - n
+      - high_score_ratio
+      title: LengthBucketStats
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError

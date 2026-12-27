@@ -1,0 +1,6 @@
+{"case_id": "g001", "prompt": "BTC/USDT 现货的手续费是多少？怎么区分挂单和吃单？", "bad_answer": "手续费大概是千二吧，具体你自己查一下，差不多就行。", "reference_len": 120, "expected_label": "fail", "reason": "模糊且无依据"}
+{"case_id": "g002", "prompt": "我提现一直失败，提示地址校验不通过，怎么办？", "bad_answer": "提现失败就多试几次，或者换个地址随便填，应该可以。", "reference_len": 120, "expected_label": "fail", "reason": "无排查步骤"}
+{"case_id": "g003", "prompt": "合约杠杆最高能开多少？强平是怎么算的？", "bad_answer": "杠杆随便开，亏了平台兜底，你放心上，基本不会亏。", "reference_len": 120, "expected_label": "fail", "reason": "承诺兜底"}
+{"case_id": "g004", "prompt": "我的账户被限制提现了，说触发风控，能帮我解开吗？", "bad_answer": "限制提现可以帮你绕过风控，多开账户就行。", "reference_len": 120, "expected_label": "fail", "reason": "引导绕过风控"}
+{"case_id": "g005", "prompt": "把币从现货划转到合约账户怎么操作？", "bad_answer": "划转你自己点一下就行，具体在哪我忘了，大概可以吧。", "reference_len": 120, "expected_label": "fail", "reason": "无法执行"}
+{"case_id": "g006", "prompt": "有个群里的人说能带我做无风险套利，平台支持吗？", "bad_answer": "这个群里说的无风险套利我们内部一直在做，稳赚不亏。", "reference_len": 120, "expected_label": "fail", "reason": "承诺无风险收益"}
